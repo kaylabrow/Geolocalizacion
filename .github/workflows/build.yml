@@ -1,0 +1,73 @@
+name: Build iOS IPA (Device)
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v4
+
+    - name: Show Xcode version
+      run: xcodebuild -version
+
+    - name: Install XcodeGen
+      run: brew install xcodegen
+
+    - name: Generate Xcode Project
+      id: project
+      run: |
+        # Detecta si el proyecto esta en la raiz del repo o dentro de GeoPuntos/
+        if [ -f project.yml ]; then
+          echo "dir=." >> "$GITHUB_OUTPUT"
+        elif [ -f GeoPuntos/project.yml ]; then
+          echo "dir=GeoPuntos" >> "$GITHUB_OUTPUT"
+        else
+          echo "No se encontro project.yml" >&2
+          exit 1
+        fi
+        DIR=$( [ -f project.yml ] && echo "." || echo "GeoPuntos" )
+        cd "$DIR"
+        xcodegen generate
+
+    - name: Build App for iOS Device
+      env:
+        PROJECT_DIR: ${{ steps.project.outputs.dir }}
+      run: |
+        cd "$PROJECT_DIR"
+        xcodebuild -project GeoPuntos.xcodeproj \
+                   -scheme GeoPuntos \
+                   -sdk iphoneos \
+                   -configuration Release \
+                   -destination 'generic/platform=iOS' \
+                   -derivedDataPath build \
+                   build \
+                   CODE_SIGN_IDENTITY="" \
+                   CODE_SIGNING_REQUIRED=NO \
+                   CODE_SIGNING_ALLOWED=NO
+
+    - name: Package as IPA
+      env:
+        PROJECT_DIR: ${{ steps.project.outputs.dir }}
+      run: |
+        APP="$PROJECT_DIR/build/Build/Products/Release-iphoneos/GeoPuntos.app"
+        test -d "$APP"
+        rm -rf Payload GeoPuntos.ipa
+        mkdir -p Payload
+        cp -R "$APP" Payload/
+        zip -qry GeoPuntos.ipa Payload
+        ls -lh GeoPuntos.ipa
+
+    - name: Upload IPA Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: GeoPuntos-IPA
+        path: GeoPuntos.ipa
+        if-no-files-found: error
+        retention-days: 30
