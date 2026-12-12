@@ -1,0 +1,50 @@
+name: Build IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: GeoPuntos
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        working-directory: GeoPuntos
+        run: |
+          xcodebuild \
+            -project GeoPuntos.xcodeproj \
+            -scheme GeoPuntos \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package IPA
+        working-directory: GeoPuntos
+        run: |
+          APP_PATH=$(find ~/Library/Developer/Xcode/DerivedData -name "GeoPuntos.app" -path "*Release-iphoneos*" | head -1)
+          echo "APP_PATH=$APP_PATH"
+          mkdir -p Payload
+          cp -r "$APP_PATH" Payload/
+          zip -r GeoPuntos.ipa Payload
+          ls -la GeoPuntos.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GeoPuntos-ipa
+          path: GeoPuntos/GeoPuntos.ipa
